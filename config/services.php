@@ -48,6 +48,8 @@ return [
 
     'brevo' => [
         'webhook_secret' => env('BREVO_WEBHOOK_SECRET'),
+        // Comma-separated sibling webhook URLs to relay Brevo events to (only set on the instance Brevo calls).
+        'forward_urls' => array_values(array_filter(array_map('trim', explode(',', (string) env('BREVO_WEBHOOK_FORWARD_URLS', ''))))),
     ],
 
     'mailrush' => [
