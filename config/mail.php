@@ -68,6 +68,19 @@ return [
             'local_domain' => env('MAIL_EHLO_DOMAIN', parse_url((string) env('APP_URL', 'http://localhost'), PHP_URL_HOST)),
         ],
 
+        // Cuenta Brevo dedicada al rescate de backlog (no_engagement); ver prospecting.backlog_rescue.
+        'brevo_backlog' => [
+            'transport' => 'smtp',
+            'scheme' => env('BREVO_BACKLOG_SMTP_ENCRYPTION', 'tls') === 'ssl' ? 'smtps' : 'smtp',
+            'host' => env('BREVO_BACKLOG_SMTP_HOST', 'smtp-relay.brevo.com'),
+            'port' => env('BREVO_BACKLOG_SMTP_PORT', 587),
+            'username' => env('BREVO_BACKLOG_SMTP_USERNAME'),
+            'password' => env('BREVO_BACKLOG_SMTP_PASSWORD'),
+            'timeout' => null,
+            'local_domain' => env('MAIL_EHLO_DOMAIN', parse_url((string) env('APP_URL', 'http://localhost'), PHP_URL_HOST)),
+            'verify_peer' => filter_var(env('MAIL_VERIFY_PEER', false), FILTER_VALIDATE_BOOL),
+        ],
+
         'ses' => [
             'transport' => 'ses',
         ],

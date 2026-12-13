@@ -27,6 +27,23 @@ return [
         'step2_engagement_window_days' => (int) env('STEP2_ENGAGEMENT_WINDOW_DAYS', 7),
     ],
 
+    // Rescate de secuencias cerradas por no_engagement con la cuenta Brevo secundaria.
+    // Pausado salvo BACKLOG_RESCUE_ENABLED=true.
+    'backlog_rescue' => [
+        'enabled' => filter_var(env('BACKLOG_RESCUE_ENABLED', false), FILTER_VALIDATE_BOOL),
+        'mailer' => 'brevo_backlog',
+        'from_address' => env('BREVO_BACKLOG_FROM', 'soporte@jramirezr.com'),
+        'from_name' => env('BREVO_BACKLOG_FROM_NAME', env('MAIL_FROM_NAME')),
+        'daily_limit' => (int) env('BACKLOG_RESCUE_DAILY_LIMIT', 25),
+        'batch_size' => (int) env('BACKLOG_RESCUE_BATCH_SIZE', 5),
+        'max_age_days' => (int) env('BACKLOG_RESCUE_MAX_AGE_DAYS', 60),
+        'bounce_rate_stop' => (float) env('BACKLOG_RESCUE_BOUNCE_STOP', 0.03),
+        'spam_rate_stop' => (float) env('BACKLOG_RESCUE_SPAM_STOP', 0.001),
+        'breaker_min_sample' => (int) env('BACKLOG_RESCUE_MIN_SAMPLE', 20),
+        'breaker_window_days' => (int) env('BACKLOG_RESCUE_BREAKER_WINDOW_DAYS', 14),
+        'queue' => env('BACKLOG_RESCUE_QUEUE', 'default'),
+    ],
+
     'alerts' => [
         'bounce_rate_threshold' => (float) env('BOUNCE_RATE_ALERT_THRESHOLD', 0.04),
         'complaint_rate_threshold' => (float) env('COMPLAINT_RATE_ALERT_THRESHOLD', 0.001),
