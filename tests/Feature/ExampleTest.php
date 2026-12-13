@@ -14,6 +14,7 @@ class ExampleTest extends TestCase
     {
         $response = $this->get('/');
 
-        $response->assertStatus(200);
+        // La raiz redirige al login del panel.
+        $response->assertRedirect();
     }
 }

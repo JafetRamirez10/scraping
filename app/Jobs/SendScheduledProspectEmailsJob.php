@@ -22,6 +22,11 @@ class SendScheduledProspectEmailsJob implements ShouldQueue
         SendProspectEmailAction $sendAction,
         EmailSendWindowService $sendWindow,
     ): void {
+        // OUTREACH_SENDING_ENABLED=false pausa los envios normales sin tocar las filas pending.
+        if (! (bool) config('prospecting.email.sending_enabled', true)) {
+            return;
+        }
+
         if (! $sendWindow->isWithinSendWindow()) {
             return;
         }

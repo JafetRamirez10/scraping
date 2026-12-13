@@ -29,6 +29,8 @@ class ProspectEmail extends Model
         'rendered_body_html',
         'rendered_body_text',
         'personalized_by_ai',
+        'reprocessed_at',
+        'reprocess_mailer',
     ];
 
     protected function casts(): array
@@ -43,6 +45,7 @@ class ProspectEmail extends Model
             'personalized_by_ai' => 'boolean',
             'send_attempts' => 'integer',
             'last_attempt_at' => 'datetime',
+            'reprocessed_at' => 'datetime',
         ];
     }
 

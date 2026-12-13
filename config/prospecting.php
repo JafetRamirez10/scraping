@@ -11,6 +11,9 @@ return [
     ],
 
     'email' => [
+        // Interruptor de los envios normales (cuenta MAIL_*). false pausa SendScheduledProspectEmailsJob
+        // sin tocar las filas pending; los webhooks y el resto de jobs siguen corriendo.
+        'sending_enabled' => filter_var(env('OUTREACH_SENDING_ENABLED', true), FILTER_VALIDATE_BOOL),
         'daily_limit' => (int) env('PROSPECT_DAILY_EMAIL_LIMIT', 300),
         'max_per_domain_per_day' => (int) env('MAX_EMAILS_PER_DOMAIN_PER_DAY', 3),
         'max_per_category_per_day' => (int) env('MAX_EMAILS_PER_CATEGORY_PER_DAY', 10),
@@ -42,6 +45,26 @@ return [
         'breaker_min_sample' => (int) env('BACKLOG_RESCUE_MIN_SAMPLE', 20),
         'breaker_window_days' => (int) env('BACKLOG_RESCUE_BREAKER_WINDOW_DAYS', 14),
         'queue' => env('BACKLOG_RESCUE_QUEUE', 'default'),
+    ],
+
+    // Reproceso de la caida de creditos de la cuenta principal (7-12 dic 2026): reenvia por
+    // brevo_backlog los "sent" no entregados (cohorte A) y los pending desde pending_since (cohorte B).
+    // Pausado salvo OUTAGE_REPROCESS_ENABLED=true; tope diario por app con OUTAGE_REPROCESS_DAILY_LIMIT.
+    'outage_reprocess' => [
+        'enabled' => filter_var(env('OUTAGE_REPROCESS_ENABLED', false), FILTER_VALIDATE_BOOL),
+        'mailer' => 'brevo_backlog',
+        'from_address' => env('BREVO_BACKLOG_FROM', 'soporte@jramirezr.com'),
+        'from_name' => env('BREVO_BACKLOG_FROM_NAME', env('MAIL_FROM_NAME')),
+        'daily_limit' => (int) env('OUTAGE_REPROCESS_DAILY_LIMIT', 0),
+        'batch_size' => (int) env('OUTAGE_REPROCESS_BATCH_SIZE', 5),
+        'sent_since' => env('OUTAGE_REPROCESS_SENT_SINCE', '2026-12-08 00:00:00'),
+        'sent_until' => env('OUTAGE_REPROCESS_SENT_UNTIL', '2026-12-12 23:59:59'),
+        'pending_since' => env('OUTAGE_REPROCESS_PENDING_SINCE', '2026-12-13 00:00:00'),
+        'bounce_rate_stop' => (float) env('OUTAGE_REPROCESS_BOUNCE_STOP', 0.03),
+        'spam_rate_stop' => (float) env('OUTAGE_REPROCESS_SPAM_STOP', 0.001),
+        'breaker_min_sample' => (int) env('OUTAGE_REPROCESS_MIN_SAMPLE', 20),
+        'breaker_window_days' => (int) env('OUTAGE_REPROCESS_BREAKER_WINDOW_DAYS', 14),
+        'queue' => env('OUTAGE_REPROCESS_QUEUE', 'default'),
     ],
 
     'alerts' => [
