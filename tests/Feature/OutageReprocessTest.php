@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace Tests\Feature;
 
 use App\Actions\Prospecting\RunOutageReprocessBatchAction;
+use App\Actions\Prospecting\SendOutageReprocessEmailAction;
 use App\Enums\ProspectEmailStatus;
 use App\Enums\ProspectStatus;
 use App\Models\Category;
@@ -19,6 +20,7 @@ use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Facades\Artisan;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Mail;
+use PHPUnit\Framework\Attributes\DataProvider;
 use Tests\TestCase;
 
 class OutageReprocessTest extends TestCase
@@ -358,5 +360,54 @@ class OutageReprocessTest extends TestCase
         $this->assertNull($first->reprocessed_at);
         $this->assertSame('Outage reprocess send failed', $first->error_message);
         $this->assertNull($second->fresh()->last_attempt_at);
+    }
+
+    /**
+     * @return array<string, array{0: string}>
+     */
+    public static function stoppingOutcomes(): array
+    {
+        return [
+            'not_interested' => ['not_interested'],
+            'meeting_held' => ['meeting_held'],
+            'hired' => ['hired'],
+        ];
+    }
+
+    #[DataProvider('stoppingOutcomes')]
+    public function test_send_action_skips_a_prospect_whose_outcome_stops_emails_right_before_sending(string $outcome): void
+    {
+        $email = $this->pendingRow();
+        // The prospect was selected as eligible, then marked after selection and before the send.
+        $email->prospect->update(['outcome' => $outcome]);
+        $before = $this->snapshot();
+
+        $sent = app(SendOutageReprocessEmailAction::class)->execute($email);
+
+        $this->assertFalse($sent);
+        $this->assertSame([], $this->backlogMessages());
+        $this->assertSame($before, $this->snapshot());
+    }
+
+    public function test_send_action_still_sends_when_the_outcome_does_not_stop_emails(): void
+    {
+        $email = $this->pendingRow();
+
+        $sent = app(SendOutageReprocessEmailAction::class)->execute($email);
+
+        $this->assertTrue($sent);
+        $this->assertCount(1, $this->backlogMessages());
+    }
+
+    public function test_batch_never_sends_to_a_not_interested_prospect_even_if_marked_after_selection(): void
+    {
+        $this->pendingRow('2026-12-14 09:00:00');
+        $blocked = $this->pendingRow('2026-12-14 09:00:00', [], ['outcome' => 'not_interested']);
+
+        $report = $this->runBatch();
+
+        $this->assertSame(1, $report['sent']);
+        $this->assertCount(1, $this->backlogMessages());
+        $this->assertNull($blocked->fresh()->reprocessed_at);
     }
 }

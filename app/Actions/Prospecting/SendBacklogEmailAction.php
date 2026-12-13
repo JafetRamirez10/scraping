@@ -32,7 +32,7 @@ class SendBacklogEmailAction
         $prospect = Prospect::query()->with('category')->find($candidate->prospectId);
         $sequence = ProspectSequence::query()->find($candidate->sequenceId);
 
-        if ($prospect === null || $sequence === null || $prospect->isStepDisabled($candidate->step)) {
+        if ($prospect === null || $sequence === null || $prospect->isStepDisabled($candidate->step) || $prospect->stopsFollowUpEmails()) {
             return false;
         }
 

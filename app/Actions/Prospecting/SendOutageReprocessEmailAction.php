@@ -35,6 +35,7 @@ class SendOutageReprocessEmailAction
 
         if ($email->reprocessed_at !== null
             || ! in_array($email->status, [ProspectEmailStatus::Sent, ProspectEmailStatus::Pending], true)
+            || $prospect->stopsFollowUpEmails()
             || SuppressionListEntry::query()->where('email', strtolower((string) $prospect->email))->exists()) {
             return false;
         }

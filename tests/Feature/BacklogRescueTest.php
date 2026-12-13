@@ -6,6 +6,8 @@ namespace Tests\Feature;
 
 use App\Actions\Prospecting\RunBacklogRescueBatchAction;
 use App\Actions\Prospecting\SelectBacklogProspectsAction;
+use App\Actions\Prospecting\SendBacklogEmailAction;
+use App\DataTransferObjects\BacklogCandidate;
 use App\Enums\ProspectEmailStatus;
 use App\Enums\ProspectStatus;
 use App\Mail\ProspectOutreachMail;
@@ -19,6 +21,7 @@ use App\Models\SuppressionListEntry;
 use Carbon\Carbon;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Facades\Mail;
+use PHPUnit\Framework\Attributes\DataProvider;
 use Tests\TestCase;
 
 class BacklogRescueTest extends TestCase
@@ -306,5 +309,55 @@ class BacklogRescueTest extends TestCase
 
         $this->assertFalse($report['circuit']['tripped']);
         $this->assertSame(1, $report['sent']);
+    }
+
+    /**
+     * @return array<string, array{0: string}>
+     */
+    public static function stoppingOutcomes(): array
+    {
+        return [
+            'not_interested' => ['not_interested'],
+            'meeting_held' => ['meeting_held'],
+            'hired' => ['hired'],
+        ];
+    }
+
+    #[DataProvider('stoppingOutcomes')]
+    public function test_send_action_skips_a_prospect_whose_outcome_stops_emails_right_before_sending(string $outcome): void
+    {
+        Mail::fake();
+        $sequence = $this->closedSequence([1 => 10]);
+        $candidate = new BacklogCandidate(
+            sequenceId: $sequence->id,
+            prospectId: $sequence->prospect_id,
+            email: (string) $sequence->prospect->email,
+            quality: 'high',
+            step: 2,
+            lastSentAt: now()->subDays(10),
+            ageDays: 10,
+            pendingEmailId: null,
+        );
+        // Selected as eligible, then marked after selection and before the send.
+        $sequence->prospect->update(['outcome' => $outcome]);
+        $emailsBefore = ProspectEmail::query()->count();
+
+        $sent = app(SendBacklogEmailAction::class)->execute($candidate);
+
+        $this->assertFalse($sent);
+        Mail::assertNothingSent();
+        $this->assertSame($emailsBefore, ProspectEmail::query()->count());
+    }
+
+    public function test_batch_never_sends_to_a_not_interested_prospect(): void
+    {
+        Mail::fake();
+        $this->closedSequence([1 => 10]);
+        $this->closedSequence([1 => 11], ['outcome' => 'not_interested']);
+
+        $report = app(RunBacklogRescueBatchAction::class)->execute();
+
+        $this->assertSame(1, $report['sent']);
+        Mail::assertSentCount(1);
     }
 }
