@@ -4,7 +4,9 @@ declare(strict_types=1);
 
 namespace App\Services\Prospecting;
 
+use App\Actions\Prospecting\HandleBrevoWebhookAction;
 use App\Enums\SuppressionReason;
+use App\Models\ProcessedWebhookEvent;
 use App\Models\ProspectEmail;
 use App\Models\SuppressionListEntry;
 use Illuminate\Database\Eloquent\Builder;
@@ -52,10 +54,18 @@ class OutageReprocessGuard
 
         $sent = $window()->count();
 
-        $bounced = $window()->whereHas('prospect', fn ($query) => $query->where(fn ($inner) => $inner
-            ->where('bounce_count', '>', 0)
-            ->orWhere('status', 'bounced')
-            ->orWhereIn('email', SuppressionListEntry::query()->select('email')->where('reason', SuppressionReason::Bounce->value))))
+        // Only definitive bounces (hard_bounce) count for the breaker; soft_bounce and blocked are
+        // still suppressed by the webhook handler but do not stop the reprocess.
+        $hardBouncedIds = [];
+
+        foreach (ProcessedWebhookEvent::query()->where('event_key', 'like', 'hard_bounce:%')->pluck('event_key') as $eventKey) {
+            $hardBouncedIds[HandleBrevoWebhookAction::normalizeMessageId(substr((string) $eventKey, strlen('hard_bounce:')))] = true;
+        }
+
+        $bounced = $hardBouncedIds === [] ? 0 : $window()
+            ->whereNotNull('prospect_emails.provider_message_id')
+            ->pluck('prospect_emails.provider_message_id')
+            ->filter(fn ($messageId): bool => isset($hardBouncedIds[HandleBrevoWebhookAction::normalizeMessageId($messageId)]))
             ->count();
 
         $complaints = $window()->whereHas('prospect', fn ($query) => $query

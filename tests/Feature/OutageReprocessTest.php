@@ -13,6 +13,7 @@ use App\Models\DailyEmailStat;
 use App\Models\EmailTemplate;
 use App\Models\Prospect;
 use App\Models\ProspectEmail;
+use App\Models\ProcessedWebhookEvent;
 use App\Models\ProspectSequence;
 use App\Models\SuppressionListEntry;
 use Carbon\Carbon;
@@ -321,8 +322,10 @@ class OutageReprocessTest extends TestCase
     public function test_bounce_rate_circuit_breaker_stops_sending(): void
     {
         for ($i = 0; $i < 20; $i++) {
-            $this->outageSent('2026-12-09 10:00:00', ['reprocessed_at' => now()->subDay()], $i === 0 ? ['bounce_count' => 1, 'status' => ProspectStatus::Bounced] : []);
+            $this->outageSent('2026-12-09 10:00:00', ['reprocessed_at' => now()->subDay(), 'provider_message_id' => "breaker{$i}@jramirezcr.com"], $i === 0 ? ['bounce_count' => 1, 'status' => ProspectStatus::Bounced] : []);
         }
+        // The breaker only counts definitive bounces recorded as hard_bounce:<message-id>.
+        ProcessedWebhookEvent::query()->create(['event_key' => 'hard_bounce:<breaker0@jramirezcr.com>']);
         $this->outageSent();
 
         $report = $this->runBatch();

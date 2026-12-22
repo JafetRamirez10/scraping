@@ -20,6 +20,35 @@ class HandleBrevoWebhookAction
         private readonly EmailSendWindowService $sendWindowService,
     ) {}
 
+    /**
+     * Brevo message-ids arrive as "<id@domain>" while brevo_backlog sends store "id@domain";
+     * compare them trimmed, without angle brackets and case-insensitively.
+     */
+    public static function normalizeMessageId(mixed $messageId): string
+    {
+        return strtolower(trim(trim((string) $messageId), '<>'));
+    }
+
+    /**
+     * scan2, scan3 and scan4 share Brevo accounts, so this instance also receives events for
+     * messages sent by its siblings. An event belongs here only if its message-id matches a
+     * provider_message_id stored by this instance.
+     */
+    public function belongsToThisApp(array $payload): bool
+    {
+        $messageId = self::normalizeMessageId($payload['message-id'] ?? $payload['messageId'] ?? '');
+
+        if ($messageId === '' || $messageId === 'unknown') {
+            return false;
+        }
+
+        // Normalized in PHP so the comparison behaves the same on MySQL and on SQLite (tests).
+        return ProspectEmail::query()
+            ->whereNotNull('provider_message_id')
+            ->pluck('provider_message_id')
+            ->contains(fn ($stored): bool => self::normalizeMessageId($stored) === $messageId);
+    }
+
     public function execute(string $event, array $payload): void
     {
         $email = strtolower((string) ($payload['email'] ?? ''));

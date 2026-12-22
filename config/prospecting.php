@@ -62,7 +62,7 @@ return [
         'pending_since' => env('OUTAGE_REPROCESS_PENDING_SINCE', '2026-12-13 00:00:00'),
         'bounce_rate_stop' => (float) env('OUTAGE_REPROCESS_BOUNCE_STOP', 0.03),
         'spam_rate_stop' => (float) env('OUTAGE_REPROCESS_SPAM_STOP', 0.001),
-        'breaker_min_sample' => (int) env('OUTAGE_REPROCESS_MIN_SAMPLE', 20),
+        'breaker_min_sample' => (int) env('OUTAGE_REPROCESS_MIN_SAMPLE', 100),
         'breaker_window_days' => (int) env('OUTAGE_REPROCESS_BREAKER_WINDOW_DAYS', 14),
         'queue' => env('OUTAGE_REPROCESS_QUEUE', 'default'),
     ],

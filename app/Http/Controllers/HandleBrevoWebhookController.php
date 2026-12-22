@@ -27,6 +27,11 @@ class HandleBrevoWebhookController extends Controller
 
         $this->forwardToSiblings($request);
 
+        // Ownership filter runs after relaying, so siblings still receive their own events.
+        if (! $this->handleWebhook->belongsToThisApp($request->all())) {
+            return response()->json(['message' => 'Ignored: message not sent by this instance']);
+        }
+
         $event = (string) ($request->input('event') ?? '');
         $messageId = (string) ($request->input('message-id') ?? $request->input('messageId') ?? 'unknown');
         $eventKey = $event . ':' . $messageId;
