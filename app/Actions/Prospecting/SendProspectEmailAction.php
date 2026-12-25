@@ -7,6 +7,7 @@ namespace App\Actions\Prospecting;
 use App\Enums\ProspectEmailStatus;
 use App\Exceptions\MailRushRateLimited;
 use App\Mail\ProspectOutreachMail;
+use App\Models\EmailTemplate;
 use App\Models\ProspectEmail;
 use App\Models\SuppressionListEntry;
 use App\Services\Mail\OutboundMailer;
@@ -24,6 +25,7 @@ class SendProspectEmailAction
         private readonly PersonalizeProspectEmailAction $personalizeProspectEmail,
         private readonly EmailSendWindowService $sendWindowService,
         private readonly OutboundMailer $outboundMailer,
+        private readonly CloseSequencesWithoutNextStepAction $closeWithoutNextStep,
     ) {}
 
     public function execute(ProspectEmail $prospectEmail): bool
@@ -104,6 +106,12 @@ class SendProspectEmailAction
             ]);
 
             $prospectEmail->sequence->update(['current_step' => $prospectEmail->step]);
+
+            $lastConfiguredStep = (int) EmailTemplate::query()->max('step');
+
+            if ($lastConfiguredStep > 0 && (int) $prospectEmail->step >= $lastConfiguredStep) {
+                $this->closeWithoutNextStep->close($prospect);
+            }
 
             $this->sendWindowService->recordDomainSend($prospect->email);
             $this->sendWindowService->incrementDailyStat('sent_count');

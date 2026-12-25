@@ -9,12 +9,12 @@ use App\Enums\ProspectEmailStatus;
 use App\Models\EmailTemplate;
 use App\Models\ProspectEmail;
 use App\Services\Prospecting\EmailSendWindowService;
-use Illuminate\Support\Facades\DB;
 
 class ScheduleNextEmailAction
 {
     public function __construct(
         private readonly EmailSendWindowService $sendWindowService,
+        private readonly CloseSequencesWithoutNextStepAction $closeWithoutNextStep,
     ) {}
 
     public function afterOpen(ProspectEmail $prospectEmail): void
@@ -45,6 +45,8 @@ class ScheduleNextEmailAction
         $template = EmailTemplate::query()->where('step', 2)->where('is_active', true)->first();
 
         if ($template === null) {
+            $this->closeWithoutNextStep->close($prospect);
+
             return;
         }
 
@@ -84,6 +86,12 @@ class ScheduleNextEmailAction
         $template = EmailTemplate::query()->where('step', 3)->where('is_active', true)->first();
 
         if ($template === null) {
+            $prospect = $prospectEmail->prospect;
+
+            if ($prospect !== null) {
+                $this->closeWithoutNextStep->close($prospect);
+            }
+
             return;
         }
 
