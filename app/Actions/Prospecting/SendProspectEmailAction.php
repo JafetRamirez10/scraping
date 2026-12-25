@@ -7,10 +7,12 @@ namespace App\Actions\Prospecting;
 use App\Enums\ProspectEmailStatus;
 use App\Exceptions\MailRushRateLimited;
 use App\Mail\ProspectOutreachMail;
+use App\Models\EmailTemplate;
 use App\Models\ProspectEmail;
 use App\Models\SuppressionListEntry;
 use App\Services\Mail\OutboundMailer;
 use App\Services\Prospecting\EmailSendWindowService;
+use App\Support\HardBounceDetector;
 use Illuminate\Support\Facades\Log;
 use Throwable;
 
@@ -24,6 +26,8 @@ class SendProspectEmailAction
         private readonly PersonalizeProspectEmailAction $personalizeProspectEmail,
         private readonly EmailSendWindowService $sendWindowService,
         private readonly OutboundMailer $outboundMailer,
+        private readonly CloseSequencesWithoutNextStepAction $closeWithoutNextStep,
+        private readonly RecordHardBounceAction $recordHardBounce,
     ) {}
 
     public function execute(ProspectEmail $prospectEmail): bool
@@ -50,7 +54,7 @@ class SendProspectEmailAction
             return false;
         }
 
-        if (SuppressionListEntry::query()->where('email', $prospect->email)->exists()) {
+        if (SuppressionListEntry::query()->where('email', strtolower((string) $prospect->email))->exists()) {
             $prospectEmail->update([
                 'status' => ProspectEmailStatus::Skipped,
                 'error_message' => 'Email suppressed',
@@ -105,6 +109,12 @@ class SendProspectEmailAction
 
             $prospectEmail->sequence->update(['current_step' => $prospectEmail->step]);
 
+            $lastConfiguredStep = (int) EmailTemplate::query()->max('step');
+
+            if ($lastConfiguredStep > 0 && (int) $prospectEmail->step >= $lastConfiguredStep) {
+                $this->closeWithoutNextStep->close($prospect);
+            }
+
             $this->sendWindowService->recordDomainSend($prospect->email);
             $this->sendWindowService->incrementDailyStat('sent_count');
 
@@ -117,6 +127,18 @@ class SendProspectEmailAction
 
             throw $exception;
         } catch (Throwable $exception) {
+            if (HardBounceDetector::matches($exception)) {
+                Log::warning('Prospect email hard bounce', [
+                    'prospect_email_id' => $prospectEmail->id,
+                    'prospect_id' => $prospect->id,
+                    'step' => $prospectEmail->step,
+                ]);
+
+                $this->recordHardBounce->execute($prospect);
+
+                return false;
+            }
+
             Log::error('Prospect email send failed', [
                 'prospect_email_id' => $prospectEmail->id,
                 'prospect_id' => $prospect->id,

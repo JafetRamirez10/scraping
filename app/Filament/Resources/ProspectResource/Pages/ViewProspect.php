@@ -15,10 +15,10 @@ use Filament\Forms\Get;
 use Filament\Forms\Set;
 use Filament\Infolists\Components\IconEntry;
 use Filament\Infolists\Components\RepeatableEntry;
-use Filament\Notifications\Notification;
 use Filament\Infolists\Components\Section;
 use Filament\Infolists\Components\TextEntry;
 use Filament\Infolists\Infolist;
+use Filament\Notifications\Notification;
 use Filament\Resources\Pages\ViewRecord;
 
 class ViewProspect extends ViewRecord
@@ -126,6 +126,7 @@ class ViewProspect extends ViewRecord
                 TextEntry::make('category.name')->label('Categoría'),
                 TextEntry::make('website_url')->label('Sitio web')->url(fn ($record) => $record->website_url),
                 TextEntry::make('status')->badge(),
+                TextEntry::make('sequence.cancel_reason')->label('Motivo de cierre')->badge()->placeholder('—'),
                 TextEntry::make('outcome')->label('Seguimiento')->badge()->placeholder('—'),
                 TextEntry::make('email_quality')->label('Calidad'),
                 TextEntry::make('email_source')->label('Fuente'),

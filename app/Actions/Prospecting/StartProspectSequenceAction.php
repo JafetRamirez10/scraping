@@ -26,7 +26,7 @@ class StartProspectSequenceAction
             return null;
         }
 
-        if (SuppressionListEntry::query()->where('email', $prospect->email)->exists()) {
+        if (SuppressionListEntry::query()->where('email', strtolower((string) $prospect->email))->exists()) {
             return null;
         }
 

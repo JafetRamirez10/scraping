@@ -11,6 +11,7 @@ use App\Mail\ProspectOutreachMail;
 use App\Models\ProspectEmail;
 use App\Models\SuppressionListEntry;
 use App\Services\Prospecting\EmailSendWindowService;
+use App\Support\HardBounceDetector;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Log;
 use Illuminate\Support\Facades\Mail;
@@ -26,6 +27,7 @@ class SendOutageReprocessEmailAction
     public function __construct(
         private readonly PersonalizeProspectEmailAction $personalize,
         private readonly EmailSendWindowService $sendWindow,
+        private readonly RecordHardBounceAction $recordHardBounce,
     ) {}
 
     public function execute(ProspectEmail $email): bool
@@ -59,6 +61,18 @@ class SendOutageReprocessEmailAction
                 ->to($prospect->email, $prospect->company_name)
                 ->send($mailable);
         } catch (Throwable $exception) {
+            if (HardBounceDetector::matches($exception)) {
+                Log::warning('Outage reprocess hard bounce', [
+                    'prospect_email_id' => $email->id,
+                    'prospect_id' => $prospect->id,
+                    'step' => $email->step,
+                ]);
+
+                $this->recordHardBounce->execute($prospect);
+
+                return false;
+            }
+
             Log::error('Outage reprocess send failed', [
                 'prospect_email_id' => $email->id,
                 'prospect_id' => $prospect->id,

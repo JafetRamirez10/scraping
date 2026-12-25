@@ -17,6 +17,7 @@ class HandleBrevoWebhookAction
     public function __construct(
         private readonly ScheduleNextEmailAction $scheduleNextEmail,
         private readonly CancelProspectSequenceAction $cancelSequence,
+        private readonly RecordHardBounceAction $recordHardBounce,
         private readonly EmailSendWindowService $sendWindowService,
     ) {}
 
@@ -67,6 +68,7 @@ class HandleBrevoWebhookAction
             'opened', 'unique_opened' => $this->handleOpened($prospect, $payload),
             'click', 'unique_click' => $this->handleClicked($prospect, $payload),
             'hard_bounce', 'soft_bounce', 'blocked' => $this->handleBounce($prospect),
+            'invalid', 'invalid_email' => $this->handleInvalid($prospect),
             'spam', 'complaint' => $this->handleComplaint($prospect),
             'unsubscribed' => $this->handleUnsubscribe($prospect),
             default => null,
@@ -116,16 +118,12 @@ class HandleBrevoWebhookAction
 
     private function handleBounce(Prospect $prospect): void
     {
-        $prospect->increment('bounce_count');
+        $this->recordHardBounce->execute($prospect, ProspectStatus::Bounced);
+    }
 
-        $this->cancelSequence->addToSuppressionList($prospect->email, SuppressionReason::Bounce);
-        $this->cancelSequence->execute(
-            $prospect,
-            SequenceCancelReason::Bounce,
-            ProspectStatus::Bounced,
-        );
-
-        $this->sendWindowService->incrementDailyStat('bounced_count');
+    private function handleInvalid(Prospect $prospect): void
+    {
+        $this->recordHardBounce->execute($prospect, ProspectStatus::Invalid);
     }
 
     private function handleComplaint(Prospect $prospect): void
