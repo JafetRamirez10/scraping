@@ -60,7 +60,7 @@ class StartProspectSequencesCommand extends Command
                 continue;
             }
 
-            if (SuppressionListEntry::query()->where('email', $prospect->email)->exists()) {
+            if (SuppressionListEntry::query()->where('email', strtolower((string) $prospect->email))->exists()) {
                 $this->warn("id={$id} skipped reason=suppressed email={$prospect->email}");
                 $skipped++;
 

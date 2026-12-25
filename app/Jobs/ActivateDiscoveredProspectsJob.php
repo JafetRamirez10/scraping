@@ -35,7 +35,7 @@ class ActivateDiscoveredProspectsJob implements ShouldQueue
         $skipped = 0;
 
         foreach ($prospects as $prospect) {
-            if (SuppressionListEntry::query()->where('email', $prospect->email)->exists()) {
+            if (SuppressionListEntry::query()->where('email', strtolower((string) $prospect->email))->exists()) {
                 $skipped++;
 
                 continue;

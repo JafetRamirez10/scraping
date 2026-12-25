@@ -12,6 +12,7 @@ use App\Models\Prospect;
 use App\Models\ProspectEmail;
 use App\Models\ProspectSequence;
 use App\Models\SuppressionListEntry;
+use App\Support\HardBounceDetector;
 use Illuminate\Support\Facades\Log;
 use Illuminate\Support\Facades\Mail;
 use Throwable;
@@ -25,6 +26,7 @@ class SendBacklogEmailAction
 {
     public function __construct(
         private readonly PersonalizeProspectEmailAction $personalize,
+        private readonly RecordHardBounceAction $recordHardBounce,
     ) {}
 
     public function execute(BacklogCandidate $candidate): bool
@@ -78,6 +80,17 @@ class SendBacklogEmailAction
                 ->to($prospect->email, $prospect->company_name)
                 ->send($mailable);
         } catch (Throwable $exception) {
+            if (HardBounceDetector::matches($exception)) {
+                Log::warning('Backlog rescue hard bounce', [
+                    'prospect_id' => $prospect->id,
+                    'step' => $candidate->step,
+                ]);
+
+                $this->recordHardBounce->execute($prospect);
+
+                return false;
+            }
+
             Log::error('Backlog rescue send failed', [
                 'prospect_id' => $prospect->id,
                 'step' => $candidate->step,
