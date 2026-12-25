@@ -80,6 +80,17 @@ class Prospect extends Model
         };
     }
 
+    public function hasReplied(): bool
+    {
+        if ($this->relationLoaded('emails')) {
+            return $this->emails->contains(
+                static fn (ProspectEmail $email): bool => $email->replied_at !== null
+            );
+        }
+
+        return $this->emails()->whereNotNull('replied_at')->exists();
+    }
+
     public function stopsFollowUpEmails(): bool
     {
         return $this->outcome?->stopsEmails() === true;
@@ -88,6 +99,14 @@ class Prospect extends Model
     public function isContactable(): bool
     {
         if ($this->stopsFollowUpEmails()) {
+            return false;
+        }
+
+        if ($this->unsubscribed_at !== null) {
+            return false;
+        }
+
+        if ($this->hasReplied()) {
             return false;
         }
 

@@ -40,6 +40,26 @@ class SendScheduledProspectEmailsJob implements ShouldQueue
         }
 
         $remaining = (int) config('prospecting.email.daily_limit', 300) - $sendWindow->sentCountToday();
+        $allowance = max(0, $remaining);
+
+        $windowLimit = $this->mailRushWindowLimit();
+
+        if ($windowLimit !== null) {
+            $windowSeconds = max(1, (int) config('prospecting.email.mailrush_window_seconds', 300));
+
+            $sentInWindow = ProspectEmail::query()
+                ->where('status', ProspectEmailStatus::Sent)
+                ->where('sent_at', '>', now()->subSeconds($windowSeconds))
+                ->count();
+
+            $allowance = min($allowance, max(0, $windowLimit - $sentInWindow));
+        }
+
+        if ($allowance <= 0) {
+            return;
+        }
+
+        $sentThisRun = 0;
 
         ProspectEmail::query()
             ->with(['prospect.category', 'template', 'sequence'])
@@ -60,14 +80,16 @@ class SendScheduledProspectEmailsJob implements ShouldQueue
                 });
             })
             ->orderBy('scheduled_at')
-            ->limit(max(0, $remaining))
-            ->each(function (ProspectEmail $prospectEmail) use ($sendAction, $sendWindow) {
-                if (! $sendWindow->canSendMoreToday()) {
+            ->limit($allowance)
+            ->each(function (ProspectEmail $prospectEmail) use ($sendAction, $sendWindow, $allowance, &$sentThisRun) {
+                if (! $sendWindow->canSendMoreToday() || $sentThisRun >= $allowance) {
                     return false;
                 }
 
                 try {
-                    $sendAction->execute($prospectEmail);
+                    if ($sendAction->execute($prospectEmail)) {
+                        $sentThisRun++;
+                    }
                 } catch (MailRushRateLimited $exception) {
                     Cache::put(
                         'mailrush:retry_at',
@@ -78,6 +100,17 @@ class SendScheduledProspectEmailsJob implements ShouldQueue
                     return false;
                 }
             });
+    }
+
+    private function mailRushWindowLimit(): ?int
+    {
+        if (strtolower((string) config('mail.provider', 'brevo')) !== 'mailrush') {
+            return null;
+        }
+
+        $limit = (int) config('prospecting.email.mailrush_max_per_window', 100);
+
+        return $limit > 0 ? $limit : null;
     }
 
     private function mailRushCoolingDown(): bool

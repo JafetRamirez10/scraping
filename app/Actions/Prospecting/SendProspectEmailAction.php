@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace App\Actions\Prospecting;
 
+use App\Enums\EmailQuality;
 use App\Enums\ProspectEmailStatus;
 use App\Exceptions\MailRushRateLimited;
 use App\Mail\ProspectOutreachMail;
@@ -24,6 +25,7 @@ class SendProspectEmailAction
         private readonly PersonalizeProspectEmailAction $personalizeProspectEmail,
         private readonly EmailSendWindowService $sendWindowService,
         private readonly OutboundMailer $outboundMailer,
+        private readonly ScheduleNextEmailAction $scheduleNextEmail,
     ) {}
 
     public function execute(ProspectEmail $prospectEmail): bool
@@ -41,6 +43,24 @@ class SendProspectEmailAction
             return false;
         }
 
+        if ($prospectEmail->sequence === null || ! $prospectEmail->sequence->isActive()) {
+            $prospectEmail->update([
+                'status' => ProspectEmailStatus::Skipped,
+                'error_message' => 'Sequence not active',
+            ]);
+
+            return false;
+        }
+
+        if ((int) $prospectEmail->step >= 2 && $prospect->email_quality === EmailQuality::Low) {
+            $prospectEmail->update([
+                'status' => ProspectEmailStatus::Skipped,
+                'error_message' => 'Low email quality',
+            ]);
+
+            return false;
+        }
+
         if (! $prospect->isContactable()) {
             $prospectEmail->update([
                 'status' => ProspectEmailStatus::Skipped,
@@ -50,7 +70,7 @@ class SendProspectEmailAction
             return false;
         }
 
-        if (SuppressionListEntry::query()->where('email', $prospect->email)->exists()) {
+        if (SuppressionListEntry::query()->where('email', strtolower((string) $prospect->email))->exists()) {
             $prospectEmail->update([
                 'status' => ProspectEmailStatus::Skipped,
                 'error_message' => 'Email suppressed',
@@ -107,6 +127,8 @@ class SendProspectEmailAction
 
             $this->sendWindowService->recordDomainSend($prospect->email);
             $this->sendWindowService->incrementDailyStat('sent_count');
+
+            $this->scheduleNextEmail->afterSend($prospectEmail->fresh(['prospect', 'sequence']));
 
             return true;
         } catch (MailRushRateLimited $exception) {

@@ -20,13 +20,17 @@ return [
         'send_window_start' => env('EMAIL_SEND_WINDOW_START', '09:00'),
         'send_window_end' => env('EMAIL_SEND_WINDOW_END', '18:00'),
         'send_days' => array_filter(explode(',', env('EMAIL_SEND_DAYS', 'mon,tue,wed,thu,fri'))),
+        'mailrush_max_per_window' => (int) env('MAILRUSH_MAX_PER_WINDOW', 100),
+        'mailrush_window_seconds' => (int) env('MAILRUSH_WINDOW_SECONDS', 300),
     ],
 
     'sequence' => [
         'activate_discovered_batch' => (int) env('ACTIVATE_DISCOVERED_BATCH', 50),
+        'step2_schedule_business_days_after_step1' => (int) env('STEP2_SCHEDULE_BUSINESS_DAYS_AFTER_STEP1', 4),
+        'step3_schedule_days_after_step2' => (int) env('STEP3_SCHEDULE_DAYS_AFTER_STEP2', 7),
+        // Claves legacy mantenidas por compatibilidad (el seguimiento ya no depende de aperturas/clics).
         'step1_open_window_days' => (int) env('STEP1_OPEN_WINDOW_DAYS', 5),
         'step2_schedule_days_after_open' => (int) env('STEP2_SCHEDULE_DAYS_AFTER_OPEN', 5),
-        'step3_schedule_days_after_step2' => (int) env('STEP3_SCHEDULE_DAYS_AFTER_STEP2', 15),
         'step2_engagement_window_days' => (int) env('STEP2_ENGAGEMENT_WINDOW_DAYS', 7),
     ],
 
@@ -65,11 +69,5 @@ return [
         'breaker_min_sample' => (int) env('OUTAGE_REPROCESS_MIN_SAMPLE', 100),
         'breaker_window_days' => (int) env('OUTAGE_REPROCESS_BREAKER_WINDOW_DAYS', 14),
         'queue' => env('OUTAGE_REPROCESS_QUEUE', 'default'),
-    ],
-
-    'alerts' => [
-        'bounce_rate_threshold' => (float) env('BOUNCE_RATE_ALERT_THRESHOLD', 0.04),
-        'complaint_rate_threshold' => (float) env('COMPLAINT_RATE_ALERT_THRESHOLD', 0.001),
-        'serpapi_credits_threshold' => (int) env('SERPAPI_CREDITS_ALERT_THRESHOLD', 20),
     ],
 ];

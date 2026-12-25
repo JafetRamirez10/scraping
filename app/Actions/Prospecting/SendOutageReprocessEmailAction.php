@@ -26,6 +26,7 @@ class SendOutageReprocessEmailAction
     public function __construct(
         private readonly PersonalizeProspectEmailAction $personalize,
         private readonly EmailSendWindowService $sendWindow,
+        private readonly ScheduleNextEmailAction $scheduleNextEmail,
     ) {}
 
     public function execute(ProspectEmail $email): bool
@@ -36,6 +37,8 @@ class SendOutageReprocessEmailAction
         if ($email->reprocessed_at !== null
             || ! in_array($email->status, [ProspectEmailStatus::Sent, ProspectEmailStatus::Pending], true)
             || $prospect->stopsFollowUpEmails()
+            || $prospect->hasReplied()
+            || $prospect->isStepDisabled((int) $email->step)
             || SuppressionListEntry::query()->where('email', strtolower((string) $prospect->email))->exists()) {
             return false;
         }
@@ -106,6 +109,8 @@ class SendOutageReprocessEmailAction
 
         $this->sendWindow->recordDomainSend((string) $prospect->email);
         $this->sendWindow->incrementDailyStat('sent_count');
+
+        $this->scheduleNextEmail->afterSend($email->fresh(['prospect', 'sequence']));
 
         return true;
     }

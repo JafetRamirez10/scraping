@@ -108,13 +108,14 @@ class SetProspectEmailStepAction
             $stepOne = ProspectEmail::query()
                 ->where('prospect_id', $prospect->id)
                 ->where('step', 1)
+                ->where('status', ProspectEmailStatus::Sent)
                 ->first();
 
-            if ($stepOne?->opened_at === null) {
+            if ($stepOne === null) {
                 return;
             }
 
-            $this->scheduleNextEmail->afterOpen($stepOne);
+            $this->scheduleNextEmail->afterSend($stepOne);
 
             return;
         }
@@ -126,12 +127,13 @@ class SetProspectEmailStepAction
         $stepTwo = ProspectEmail::query()
             ->where('prospect_id', $prospect->id)
             ->where('step', 2)
+            ->where('status', ProspectEmailStatus::Sent)
             ->first();
 
-        if ($stepTwo === null || ($stepTwo->opened_at === null && $stepTwo->clicked_at === null)) {
+        if ($stepTwo === null) {
             return;
         }
 
-        $this->scheduleNextEmail->afterEngagement($stepTwo);
+        $this->scheduleNextEmail->afterSend($stepTwo);
     }
 }

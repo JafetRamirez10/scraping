@@ -82,15 +82,8 @@ class HandleBrevoWebhookAction
             return;
         }
 
+        // Follow-up steps are scheduled automatically on send; opens only record analytics.
         $prospectEmail->update(['opened_at' => now()]);
-
-        if ($prospectEmail->step === 1) {
-            $this->scheduleNextEmail->afterOpen($prospectEmail);
-        }
-
-        if ($prospectEmail->step === 2) {
-            $this->scheduleNextEmail->afterEngagement($prospectEmail);
-        }
     }
 
     private function handleClicked(Prospect $prospect, array $payload): void
@@ -102,15 +95,19 @@ class HandleBrevoWebhookAction
             return;
         }
 
+        $updates = [];
+
         if ($prospectEmail->clicked_at === null) {
-            $prospectEmail->update(['clicked_at' => now()]);
+            $updates['clicked_at'] = now();
         }
 
-        if ($prospectEmail->step === 2) {
-            $this->scheduleNextEmail->afterEngagement($prospectEmail);
-        } elseif ($prospectEmail->step === 1 && $prospectEmail->opened_at === null) {
-            $prospectEmail->update(['opened_at' => now()]);
-            $this->scheduleNextEmail->afterOpen($prospectEmail);
+        if ($prospectEmail->step === 1 && $prospectEmail->opened_at === null) {
+            $updates['opened_at'] = now();
+        }
+
+        if ($updates !== []) {
+            // Follow-up steps are scheduled automatically on send; clicks only record analytics.
+            $prospectEmail->update($updates);
         }
     }
 

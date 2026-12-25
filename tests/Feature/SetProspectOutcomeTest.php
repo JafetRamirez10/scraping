@@ -37,39 +37,39 @@ class SetProspectOutcomeTest extends TestCase
         $this->assertNotNull($prospect->sequence->fresh()->cancelled_at);
     }
 
-    public function test_reply_outcome_keeps_pending_emails(): void
+    public function test_reply_and_meeting_requested_outcomes_stop_pending_emails(): void
     {
-        $prospect = $this->prospectWithPendingEmail();
+        foreach ([ProspectOutcome::Replied, ProspectOutcome::MeetingRequested] as $index => $outcome) {
+            $prospect = $this->prospectWithPendingEmail('lead-'.$index.'@example.org');
 
-        app(SetProspectOutcomeAction::class)->execute($prospect, ProspectOutcome::Replied);
+            app(SetProspectOutcomeAction::class)->execute($prospect, $outcome);
 
-        $prospect->refresh();
+            $prospect->refresh();
 
-        $this->assertSame(ProspectOutcome::Replied, $prospect->outcome);
-        $this->assertTrue($prospect->isContactable());
-        $this->assertSame(
-            ProspectEmailStatus::Pending,
-            $prospect->emails()->first()->status,
-        );
-        $this->assertNull($prospect->sequence->fresh()->cancelled_at);
+            $this->assertSame($outcome, $prospect->outcome);
+            $this->assertFalse($prospect->isContactable());
+            $this->assertTrue($prospect->stopsFollowUpEmails());
+            $this->assertSame(
+                ProspectEmailStatus::Skipped,
+                $prospect->emails()->first()->status,
+            );
+            $this->assertNotNull($prospect->sequence->fresh()->cancelled_at);
+        }
     }
 
-    private function prospectWithPendingEmail(): Prospect
+    private function prospectWithPendingEmail(string $email = 'lead@example.org'): Prospect
     {
-        $category = Category::query()->create([
-            'name' => 'Logística',
-            'slug' => 'logistica-outcome',
-            'search_query' => 'logistica',
-        ]);
-        $template = EmailTemplate::query()->create([
-            'name' => 'Paso 1',
-            'step' => 1,
-            'subject' => 'Hola',
-            'body_html' => '<p>Hola</p>',
-        ]);
+        $category = Category::query()->firstOrCreate(
+            ['slug' => 'logistica-outcome'],
+            ['name' => 'Logística', 'search_query' => 'logistica'],
+        );
+        $template = EmailTemplate::query()->firstOrCreate(
+            ['step' => 1],
+            ['name' => 'Paso 1', 'subject' => 'Hola', 'body_html' => '<p>Hola</p>', 'is_active' => true],
+        );
         $prospect = Prospect::query()->create([
             'category_id' => $category->id,
-            'email' => 'lead@example.org',
+            'email' => $email,
             'status' => ProspectStatus::InSequence,
         ]);
         $sequence = ProspectSequence::query()->create([

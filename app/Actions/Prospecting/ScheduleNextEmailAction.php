@@ -8,8 +8,9 @@ use App\Enums\EmailQuality;
 use App\Enums\ProspectEmailStatus;
 use App\Models\EmailTemplate;
 use App\Models\ProspectEmail;
+use App\Models\SuppressionListEntry;
 use App\Services\Prospecting\EmailSendWindowService;
-use Illuminate\Support\Facades\DB;
+use Carbon\Carbon;
 
 class ScheduleNextEmailAction
 {
@@ -17,85 +18,97 @@ class ScheduleNextEmailAction
         private readonly EmailSendWindowService $sendWindowService,
     ) {}
 
-    public function afterOpen(ProspectEmail $prospectEmail): void
+    public function afterSend(ProspectEmail $prospectEmail): ?ProspectEmail
     {
-        if ($prospectEmail->step !== 1) {
-            return;
+        $nextStep = match ((int) $prospectEmail->step) {
+            1 => 2,
+            2 => 3,
+            default => null,
+        };
+
+        if ($nextStep === null) {
+            return null;
         }
+
+        $prospectEmail->loadMissing(['prospect', 'sequence']);
 
         $prospect = $prospectEmail->prospect;
+        $sequence = $prospectEmail->sequence;
 
-        if ($prospect->stopsFollowUpEmails()) {
-            return;
+        if ($prospect === null || $sequence === null || ! $sequence->isActive()) {
+            return null;
         }
 
-        if ($prospect->email_quality === EmailQuality::Low->value) {
-            return;
+        if (! $prospect->isContactable()) {
+            return null;
         }
 
-        if ($prospect->isStepDisabled(2)) {
-            return;
+        if (SuppressionListEntry::query()->where('email', strtolower((string) $prospect->email))->exists()) {
+            return null;
         }
 
-        if ($prospectEmail->sequence->emails()->where('step', 2)->exists()) {
-            return;
+        if ($prospect->email_quality === EmailQuality::Low) {
+            return null;
         }
 
-        $days = (int) config('prospecting.sequence.step2_schedule_days_after_open', 5);
-        $template = EmailTemplate::query()->where('step', 2)->where('is_active', true)->first();
+        if ($prospect->isStepDisabled($nextStep)) {
+            return null;
+        }
+
+        if ($sequence->emails()->where('step', $nextStep)->exists()) {
+            return null;
+        }
+
+        $template = EmailTemplate::query()
+            ->where('step', $nextStep)
+            ->where('is_active', true)
+            ->first();
 
         if ($template === null) {
-            return;
+            return null;
         }
 
-        ProspectEmail::query()->create([
+        $baseTime = ($prospectEmail->sent_at ?? now())->copy();
+        $targetTime = $this->targetTimeForStep($nextStep, $baseTime);
+
+        return ProspectEmail::query()->create([
             'prospect_id' => $prospect->id,
             'prospect_sequence_id' => $prospectEmail->prospect_sequence_id,
             'email_template_id' => $template->id,
-            'step' => 2,
-            'scheduled_at' => $this->sendWindowService->nextAvailableSendTime(
-                now()->addDays($days)
-            ),
+            'step' => $nextStep,
+            'scheduled_at' => $this->sendWindowService->nextAvailableSendTime($targetTime),
             'status' => ProspectEmailStatus::Pending,
         ]);
     }
 
+    public function afterOpen(ProspectEmail $prospectEmail): void
+    {
+        if ((int) $prospectEmail->step !== 1) {
+            return;
+        }
+
+        $this->afterSend($prospectEmail);
+    }
+
     public function afterEngagement(ProspectEmail $prospectEmail): void
     {
-        if ($prospectEmail->step !== 2) {
+        if ((int) $prospectEmail->step !== 2) {
             return;
         }
 
-        $prospectEmail->loadMissing('prospect');
+        $this->afterSend($prospectEmail);
+    }
 
-        if ($prospectEmail->prospect?->stopsFollowUpEmails()) {
-            return;
+    private function targetTimeForStep(int $nextStep, Carbon $baseTime): Carbon
+    {
+        if ($nextStep === 2) {
+            $businessDays = (int) config('prospecting.sequence.step2_schedule_business_days_after_step1', 4);
+
+            return $this->sendWindowService->addBusinessDays($baseTime, $businessDays);
         }
 
-        if ($prospectEmail->prospect?->isStepDisabled(3)) {
-            return;
-        }
+        $days = (int) config('prospecting.sequence.step3_schedule_days_after_step2', 7);
 
-        if ($prospectEmail->sequence->emails()->where('step', 3)->exists()) {
-            return;
-        }
-
-        $days = (int) config('prospecting.sequence.step3_schedule_days_after_step2', 15);
-        $template = EmailTemplate::query()->where('step', 3)->where('is_active', true)->first();
-
-        if ($template === null) {
-            return;
-        }
-
-        ProspectEmail::query()->create([
-            'prospect_id' => $prospectEmail->prospect_id,
-            'prospect_sequence_id' => $prospectEmail->prospect_sequence_id,
-            'email_template_id' => $template->id,
-            'step' => 3,
-            'scheduled_at' => $this->sendWindowService->nextAvailableSendTime(
-                now()->addDays($days)
-            ),
-            'status' => ProspectEmailStatus::Pending,
-        ]);
+        return $baseTime->copy()->addDays($days);
     }
 }

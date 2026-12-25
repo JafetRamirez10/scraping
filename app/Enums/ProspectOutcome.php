@@ -40,8 +40,11 @@ enum ProspectOutcome: string implements HasColor, HasLabel
     public function stopsEmails(): bool
     {
         return match ($this) {
-            self::MeetingHeld, self::Hired, self::NotInterested => true,
-            self::Replied, self::MeetingRequested => false,
+            self::Replied,
+            self::MeetingRequested,
+            self::MeetingHeld,
+            self::Hired,
+            self::NotInterested => true,
         };
     }
 }

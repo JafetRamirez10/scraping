@@ -29,6 +29,39 @@ class EmailSendWindowService
         return $time >= $start && $time <= $end;
     }
 
+    public function addBusinessDays(Carbon $from, int $businessDays): Carbon
+    {
+        $date = $from->copy();
+
+        if ($businessDays <= 0) {
+            return $date;
+        }
+
+        $allowedDays = array_values(array_filter(
+            array_map(
+                static fn (mixed $day): string => strtolower(trim((string) $day)),
+                (array) config('prospecting.email.send_days', ['mon', 'tue', 'wed', 'thu', 'fri']),
+            ),
+        ));
+
+        if ($allowedDays === []) {
+            $allowedDays = ['mon', 'tue', 'wed', 'thu', 'fri'];
+        }
+
+        $added = 0;
+
+        while ($added < $businessDays) {
+            $date->addDay();
+            $dayKey = strtolower($date->format('D'));
+
+            if (in_array($dayKey, $allowedDays, true)) {
+                $added++;
+            }
+        }
+
+        return $date;
+    }
+
     public function nextAvailableSendTime(?Carbon $from = null): Carbon
     {
         $moment = ($from ?? now())->copy();
