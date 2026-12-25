@@ -174,10 +174,14 @@ class CloseSequenceWithoutNextStepTest extends TestCase
         $this->artisan('prospecting:close-no-next-step', ['--dry-run' => true])
             ->expectsOutputToContain('dry_run=true')
             ->expectsOutputToContain('closed=0')
-            ->expectsOutputToContain('inside_engagement_window')
-            ->expectsOutputToContain('outcome_replied')
-            ->expectsOutputToContain('step_skipped')
-            ->expectsOutputToContain('next_step_unavailable')
+            ->expectsOutputToContain('close_no_next_step=1')
+            ->expectsOutputToContain('close_reply=1')
+            ->expectsOutputToContain('skip_engagement_window=1')
+            ->expectsOutputToContain('skip_domain_daily_limit=1')
+            ->expectsOutputToContain('inside_engagement_window=1')
+            ->expectsOutputToContain('outcome_replied=1')
+            ->expectsOutputToContain('domain_daily_limit=1')
+            ->expectsOutputToContain('next_step_unavailable=2')
             ->assertSuccessful();
 
         $this->assertSame($before, $this->sequenceSnapshot());
@@ -191,7 +195,7 @@ class CloseSequenceWithoutNextStepTest extends TestCase
 
         $this->assertSame(SequenceCancelReason::NoNextStep, $stuck->sequence->fresh()->cancel_reason);
         $this->assertFalse($stuck->sequence->fresh()->isActive());
-        $this->assertSame(SequenceCancelReason::NoNextStep, $replied->sequence->fresh()->cancel_reason);
+        $this->assertSame(SequenceCancelReason::Reply, $replied->sequence->fresh()->cancel_reason);
         $this->assertTrue($waiting->sequence->fresh()->isActive());
         $this->assertTrue($scheduled->sequence->fresh()->isActive());
         $this->assertTrue($skipped->sequence->fresh()->isActive());
@@ -204,39 +208,81 @@ class CloseSequenceWithoutNextStepTest extends TestCase
             ->assertSuccessful();
     }
 
-    public function test_backfill_can_exclude_engagement_window_and_replied_rows(): void
+    public function test_backfill_applies_the_approved_group_rules(): void
     {
         $this->template(1, true);
         $this->template(2, true);
-        $this->template(3, false);
+        $templateThree = $this->template(3, false);
 
-        $stuck = $this->sentOpenedStepTwo('keep-close@example.org');
-        $replied = $this->sentOpenedStepTwo('keep-reply@example.org');
+        $lastStep = $this->sentLastStep('last@example.org');
+        $unavailable = $this->sentOpenedStepTwo('unavailable@example.org');
+        $advancedSkip = $this->sentOpenedStepTwo('advanced-skip@example.org');
+        ProspectEmail::query()->create([
+            'prospect_id' => $advancedSkip->prospect_id,
+            'prospect_sequence_id' => $advancedSkip->prospect_sequence_id,
+            'email_template_id' => $templateThree->id,
+            'step' => 3,
+            'scheduled_at' => now()->subDay(),
+            'status' => ProspectEmailStatus::Skipped,
+            'error_message' => 'step_disabled',
+        ]);
+        $replied = $this->sentOpenedStepTwo('reply-outcome@example.org');
         $replied->prospect->update(['outcome' => ProspectOutcome::Replied]);
-        $waiting = $this->sentUnopenedStepTwo('keep-wait@example.org');
+        $waiting = $this->sentUnopenedStepTwo('window@example.org');
+        $rejected = $this->rejectedStepOne('550@example.org', 'SMTP verify 550 mailbox unavailable', ProspectStatus::InSequence);
+        $invalid = $this->rejectedStepOne('invalid@example.org', 'mailbox rejected', ProspectStatus::Invalid);
+        SuppressionListEntry::query()->create([
+            'email' => 'invalid@example.org',
+            'reason' => 'manual',
+            'suppressed_at' => now()->subDay(),
+        ]);
+        $domainLimit = $this->skippedStepOne('limit@example.org');
 
-        $this->artisan('prospecting:close-no-next-step', [
-            '--dry-run' => true,
-            '--exclude-engagement-window' => true,
-            '--exclude-replied' => true,
-        ])
-            ->expectsOutputToContain('exclude_engagement_window=true')
-            ->expectsOutputToContain('exclude_replied=true')
+        $emailCount = ProspectEmail::query()->count();
+        $sequenceCount = ProspectSequence::query()->count();
+        $suppressionCount = SuppressionListEntry::query()->count();
+
+        $this->artisan('prospecting:close-no-next-step', ['--dry-run' => true])
+            ->expectsOutputToContain('close_no_next_step=3')
+            ->expectsOutputToContain('close_reply=1')
+            ->expectsOutputToContain('skip_engagement_window=1')
+            ->expectsOutputToContain('close_bounce_invalid=2')
+            ->expectsOutputToContain('skip_domain_daily_limit=1')
             ->expectsOutputToContain('closed=0')
             ->assertSuccessful();
 
-        $this->assertTrue($stuck->sequence->fresh()->isActive());
-        $this->assertTrue($replied->sequence->fresh()->isActive());
+        $this->assertTrue($lastStep->sequence->fresh()->isActive());
+        $this->assertSame($emailCount, ProspectEmail::query()->count());
+        $this->assertSame($sequenceCount, ProspectSequence::query()->count());
+        $this->assertSame($suppressionCount, SuppressionListEntry::query()->count());
 
-        $this->artisan('prospecting:close-no-next-step', [
-            '--exclude-engagement-window' => true,
-            '--exclude-replied' => true,
-        ])->assertSuccessful();
+        $this->artisan('prospecting:close-no-next-step')->assertSuccessful();
 
-        $this->assertSame(SequenceCancelReason::NoNextStep, $stuck->sequence->fresh()->cancel_reason);
-        $this->assertTrue($replied->sequence->fresh()->isActive());
-        $this->assertNull($replied->sequence->fresh()->cancel_reason);
+        $this->assertSame(SequenceCancelReason::NoNextStep, $lastStep->sequence->fresh()->cancel_reason);
+        $this->assertSame(SequenceCancelReason::NoNextStep, $unavailable->sequence->fresh()->cancel_reason);
+        $this->assertSame(SequenceCancelReason::NoNextStep, $advancedSkip->sequence->fresh()->cancel_reason);
+        $this->assertSame(SequenceCancelReason::Reply, $replied->sequence->fresh()->cancel_reason);
         $this->assertTrue($waiting->sequence->fresh()->isActive());
+        $this->assertNull($waiting->sequence->fresh()->cancel_reason);
+        $this->assertSame(SequenceCancelReason::Bounce, $rejected->sequence->fresh()->cancel_reason);
+        $this->assertSame(ProspectStatus::Invalid, $rejected->prospect->fresh()->status);
+        $this->assertTrue(SuppressionListEntry::query()->where('email', '550@example.org')->where('reason', 'bounce')->exists());
+        $this->assertSame(SequenceCancelReason::Bounce, $invalid->sequence->fresh()->cancel_reason);
+        $this->assertSame(ProspectStatus::Invalid, $invalid->prospect->fresh()->status);
+        $this->assertSame(1, SuppressionListEntry::query()->where('email', 'invalid@example.org')->count());
+        $this->assertSame('manual', SuppressionListEntry::query()->where('email', 'invalid@example.org')->first()->reason->value);
+        $this->assertTrue($domainLimit->sequence->fresh()->isActive());
+        $this->assertNull($domainLimit->sequence->fresh()->cancel_reason);
+        $this->assertSame($emailCount, ProspectEmail::query()->count());
+        $this->assertSame($sequenceCount, ProspectSequence::query()->count());
+
+        $this->artisan('prospecting:close-no-next-step')
+            ->expectsOutputToContain('closed=0')
+            ->assertSuccessful();
+
+        $this->assertSame(SequenceCancelReason::Reply, $replied->sequence->fresh()->cancel_reason);
+        $this->assertSame($emailCount, ProspectEmail::query()->count());
+        $this->assertSame($sequenceCount, ProspectSequence::query()->count());
     }
 
     private function template(int $step, bool $active): EmailTemplate
@@ -279,12 +325,28 @@ class CloseSequenceWithoutNextStepTest extends TestCase
 
     private function skippedStepOne(string $email): ProspectEmail
     {
+        return $this->rejectedStepOne($email, 'Domain daily limit reached', ProspectStatus::InSequence);
+    }
+
+    private function rejectedStepOne(string $email, string $error, ProspectStatus $status): ProspectEmail
+    {
         $prospect = $this->prospect($email);
+        $prospect->update(['status' => $status]);
         $sequence = $this->sequence($prospect, 1);
         $row = $this->email($prospect, $sequence, 1, ProspectEmailStatus::Skipped, null, null);
-        $row->update(['error_message' => 'Domain daily limit reached']);
+        $row->update(['error_message' => $error]);
 
         return $row->fresh(['prospect', 'sequence']);
+    }
+
+    private function sentLastStep(string $email): ProspectEmail
+    {
+        $prospect = $this->prospect($email);
+        $sequence = $this->sequence($prospect, 3);
+        $this->email($prospect, $sequence, 1, ProspectEmailStatus::Sent, now()->subDays(20), now()->subDays(19));
+        $this->email($prospect, $sequence, 2, ProspectEmailStatus::Sent, now()->subDays(10), now()->subDays(9));
+
+        return $this->email($prospect, $sequence, 3, ProspectEmailStatus::Sent, now()->subDay(), null);
     }
 
     private function pendingStepThree(ProspectEmail $stepTwo): void

@@ -10,29 +10,26 @@ use Illuminate\Console\Command;
 class CloseSequencesWithoutNextStepCommand extends Command
 {
     protected $signature = 'prospecting:close-no-next-step
-                            {--dry-run : Report stuck sequences by step and category without closing them}
-                            {--exclude-engagement-window : Skip sequences still inside the open/engagement window}
-                            {--exclude-replied : Skip sequences whose prospect outcome is replied}';
+                            {--dry-run : Report stuck sequences by group without closing them}';
 
-    protected $description = 'Close active sequences that have no next email because the next step is missing or inactive';
+    protected $description = 'Close stuck active sequences using the approved no-next-step, reply, bounce and skip groups';
 
     public function handle(CloseSequencesWithoutNextStepAction $closeSequences): int
     {
-        $report = $closeSequences->backfill(
-            (bool) $this->option('dry-run'),
-            (bool) $this->option('exclude-engagement-window'),
-            (bool) $this->option('exclude-replied'),
-        );
+        $report = $closeSequences->backfill((bool) $this->option('dry-run'));
 
         $this->line('dry_run='.($report['dry_run'] ? 'true' : 'false'));
-        $this->line('exclude_engagement_window='.($report['exclude_engagement_window'] ? 'true' : 'false'));
-        $this->line('exclude_replied='.($report['exclude_replied'] ? 'true' : 'false'));
         $this->line('active_without_pending='.$report['active_without_pending']);
         $this->line('eligible='.$report['eligible']);
-        $this->line('excluded='.$report['excluded']);
+        $this->line('skipped='.$report['skipped']);
         $this->line('closed='.$report['closed']);
+
         foreach ($report['by_step'] as $step => $count) {
             $this->line('step_'.$step.'='.$count);
+        }
+
+        foreach ($report['groups'] as $group => $count) {
+            $this->line($group.'='.$count);
         }
 
         foreach ($report['categories'] as $category => $count) {
