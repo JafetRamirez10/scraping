@@ -6,6 +6,7 @@ namespace App\Actions\Prospecting;
 
 use App\Models\ProspectEmail;
 use App\Services\Prospecting\EmailSendWindowService;
+use App\Services\Prospecting\EmailVerificationGate;
 use App\Services\Prospecting\OutageReprocessGuard;
 use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\Log;
@@ -21,6 +22,7 @@ class RunOutageReprocessBatchAction
         private readonly SendOutageReprocessEmailAction $send,
         private readonly OutageReprocessGuard $guard,
         private readonly EmailSendWindowService $sendWindow,
+        private readonly EmailVerificationGate $verificationGate,
     ) {}
 
     /**
@@ -47,6 +49,7 @@ class RunOutageReprocessBatchAction
             'sent' => 0,
             'failed' => 0,
             'skipped_domain_limit' => 0,
+            'held' => 0,
         ];
 
         if (! $dryRun && ! $enabled) {
@@ -88,6 +91,12 @@ class RunOutageReprocessBatchAction
 
                 if (! $this->sendWindow->canSendToDomain((string) $email->prospect->email)) {
                     $report['skipped_domain_limit']++;
+
+                    continue;
+                }
+
+                if (! $this->verificationGate->allowsProspectSend((string) $email->prospect->email, (int) $email->step)) {
+                    $report['held']++;
 
                     continue;
                 }

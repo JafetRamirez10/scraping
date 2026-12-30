@@ -22,6 +22,20 @@ return [
         'send_days' => array_filter(explode(',', env('EMAIL_SEND_DAYS', 'mon,tue,wed,thu,fri'))),
         'mailrush_max_per_window' => (int) env('MAILRUSH_MAX_PER_WINDOW', 100),
         'mailrush_window_seconds' => (int) env('MAILRUSH_WINDOW_SECONDS', 300),
+        // Circuit breaker del envio normal: solo hard_bounce, misma ventana y muestra minima
+        // que el reproceso de la caida. El umbral por defecto es 6%.
+        'hard_bounce_rate_stop' => (float) env('OUTREACH_HARD_BOUNCE_STOP', 0.06),
+        'breaker_min_sample' => (int) env('OUTREACH_BREAKER_MIN_SAMPLE', 100),
+        'breaker_window_days' => (int) env('OUTREACH_BREAKER_WINDOW_DAYS', 14),
+    ],
+
+    // Gate fail-closed: ningun correo de prospecto sale sin decision approved* vigente
+    // y heartbeat smtpverify de menos de 45 minutos. Encendido salvo EMAIL_VERIFICATION_GATE_ENABLED=false.
+    'verification' => [
+        'enabled' => filter_var(env('EMAIL_VERIFICATION_GATE_ENABLED', true), FILTER_VALIDATE_BOOL),
+        'catch_all_daily_limit' => (int) env('EMAIL_VERIFICATION_CATCH_ALL_DAILY_LIMIT', 10),
+        'internal_allowlist' => array_values(array_filter(array_map('trim', explode(',', (string) env('EMAIL_VERIFICATION_INTERNAL_ALLOWLIST', ''))))),
+        'alert_email' => env('VERIFIER_ALERT_EMAIL', env('REPLY_ALERT_EMAIL', '')),
     ],
 
     'sequence' => [

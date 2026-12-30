@@ -183,6 +183,48 @@ class BrevoWebhookOwnershipTest extends TestCase
         $this->assertSame(1, DB::table('processed_webhook_events')->count());
     }
 
+    public function test_legacy_email_without_stored_id_is_accepted_by_recipient(): void
+    {
+        $legacy = $this->sentEmail('');
+        $legacy->update(['provider_message_id' => null]);
+
+        $this->postJson('/webhooks/brevo', [
+            'event' => 'unsubscribed',
+            'email' => $legacy->prospect->email,
+            'message-id' => '<legacy-unsub@jramirezcr.com>',
+        ])->assertOk()->assertJson(['message' => 'OK']);
+
+        $this->assertDatabaseHas('processed_webhook_events', ['event_key' => 'unsubscribed:<legacy-unsub@jramirezcr.com>']);
+        $this->assertTrue(SuppressionListEntry::query()->where('email', $legacy->prospect->email)->where('reason', 'unsubscribe')->exists());
+    }
+
+    public function test_legacy_fallback_does_not_claim_a_sibling_event_when_the_local_send_has_an_id(): void
+    {
+        $own = $this->sentEmail('mine-legacy@jramirezcr.com');
+
+        $this->postJson('/webhooks/brevo', [
+            'event' => 'hard_bounce',
+            'email' => $own->prospect->email,
+            'message-id' => '<sibling-legacy@jramirezcr.com>',
+        ])->assertOk()->assertJson(['message' => 'Ignored: message not sent by this instance']);
+
+        $this->assertSame(0, DB::table('processed_webhook_events')->count());
+        $this->assertFalse(SuppressionListEntry::query()->where('email', $own->prospect->email)->exists());
+    }
+
+    public function test_delivered_event_for_own_message_is_attributed(): void
+    {
+        $own = $this->sentEmail('delivered1@jramirezcr.com');
+
+        $this->postJson('/webhooks/brevo', [
+            'event' => 'delivered',
+            'email' => $own->prospect->email,
+            'message-id' => '<delivered1@jramirezcr.com>',
+        ])->assertOk()->assertJson(['message' => 'OK']);
+
+        $this->assertDatabaseHas('processed_webhook_events', ['event_key' => 'delivered:<delivered1@jramirezcr.com>']);
+    }
+
     public function test_controller_still_relays_to_siblings_before_the_ownership_filter(): void
     {
         Queue::fake();

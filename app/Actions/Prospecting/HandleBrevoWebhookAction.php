@@ -31,8 +31,9 @@ class HandleBrevoWebhookAction
 
     /**
      * scan2, scan3 and scan4 share Brevo accounts, so this instance also receives events for
-     * messages sent by its siblings. An event belongs here only if its message-id matches a
-     * provider_message_id stored by this instance.
+     * messages sent by its siblings. An event belongs here if its message-id matches a
+     * provider_message_id stored by this instance. Older rows sent before the id was stored
+     * still match by recipient, but only when that local send has no stored id.
      */
     public function belongsToThisApp(array $payload): bool
     {
@@ -42,30 +43,68 @@ class HandleBrevoWebhookAction
             return false;
         }
 
-        // Normalized in PHP so the comparison behaves the same on MySQL and on SQLite (tests).
+        if ($this->findByProviderMessageId($messageId) !== null) {
+            return true;
+        }
+
+        $email = strtolower((string) ($payload['email'] ?? ''));
+
+        if ($email === '') {
+            return false;
+        }
+
         return ProspectEmail::query()
+            ->where('status', ProspectEmailStatus::Sent)
+            ->where(function ($query): void {
+                $query->whereNull('provider_message_id')
+                    ->orWhere('provider_message_id', '');
+            })
+            ->whereHas('prospect', fn ($query) => $query->where('email', $email))
+            ->exists();
+    }
+
+    public function findByProviderMessageId(string $messageId): ?ProspectEmail
+    {
+        $normalized = self::normalizeMessageId($messageId);
+
+        if ($normalized === '' || $normalized === 'unknown') {
+            return null;
+        }
+
+        // Normalized in PHP so the comparison behaves the same on MySQL and on SQLite (tests).
+        $match = ProspectEmail::query()
+            ->with('prospect')
             ->whereNotNull('provider_message_id')
-            ->pluck('provider_message_id')
-            ->contains(fn ($stored): bool => self::normalizeMessageId($stored) === $messageId);
+            ->get()
+            ->first(fn (ProspectEmail $email): bool => self::normalizeMessageId($email->provider_message_id) === $normalized);
+
+        return $match instanceof ProspectEmail ? $match : null;
     }
 
     public function execute(string $event, array $payload): void
     {
         $email = strtolower((string) ($payload['email'] ?? ''));
+        $matched = $this->findByProviderMessageId(
+            (string) ($payload['message-id'] ?? $payload['messageId'] ?? ''),
+        );
+
+        if ($email === '' && $matched?->prospect !== null) {
+            $email = strtolower((string) $matched->prospect->email);
+        }
 
         if ($email === '') {
             return;
         }
 
-        $prospect = Prospect::query()->where('email', $email)->first();
+        $prospect = $matched?->prospect ?? Prospect::query()->where('email', $email)->first();
 
         if ($prospect === null) {
             return;
         }
 
         match ($event) {
-            'opened', 'unique_opened' => $this->handleOpened($prospect, $payload),
-            'click', 'unique_click' => $this->handleClicked($prospect, $payload),
+            'opened', 'unique_opened' => $this->handleOpened($prospect, $payload, $matched),
+            'click', 'unique_click' => $this->handleClicked($prospect, $payload, $matched),
             'hard_bounce', 'soft_bounce', 'blocked' => $this->handleBounce($prospect),
             'spam', 'complaint' => $this->handleComplaint($prospect),
             'unsubscribed' => $this->handleUnsubscribe($prospect),
@@ -73,9 +112,10 @@ class HandleBrevoWebhookAction
         };
     }
 
-    private function handleOpened(Prospect $prospect, array $payload): void
+    private function handleOpened(Prospect $prospect, array $payload, ?ProspectEmail $matched = null): void
     {
-        $prospectEmail = $this->findLatestSentEmail($prospect, 2)
+        $prospectEmail = $matched
+            ?? $this->findLatestSentEmail($prospect, 2)
             ?? $this->findLatestSentEmail($prospect, 1);
 
         if ($prospectEmail === null || $prospectEmail->opened_at !== null) {
@@ -86,9 +126,10 @@ class HandleBrevoWebhookAction
         $prospectEmail->update(['opened_at' => now()]);
     }
 
-    private function handleClicked(Prospect $prospect, array $payload): void
+    private function handleClicked(Prospect $prospect, array $payload, ?ProspectEmail $matched = null): void
     {
-        $prospectEmail = $this->findLatestSentEmail($prospect, 2)
+        $prospectEmail = $matched
+            ?? $this->findLatestSentEmail($prospect, 2)
             ?? $this->findLatestSentEmail($prospect, 1);
 
         if ($prospectEmail === null) {
