@@ -34,6 +34,28 @@ class OutboundMailerTest extends TestCase
         });
     }
 
+    public function test_brevo_smtp_returns_the_message_id(): void
+    {
+        config([
+            'mail.provider' => 'brevo',
+            'mail.default' => 'array',
+            'mail.from.address' => 'soporte@jramirezr.com',
+            'mail.from.name' => 'Soporte',
+        ]);
+
+        $messageId = app(OutboundMailer::class)->send(
+            new TemplateTestMail('Asunto', '<p>Hola</p>', 'Hola'),
+            'destino@empresa.com',
+            'Empresa',
+            'Asunto',
+            '<p>Hola</p>',
+            'Hola',
+        );
+
+        $this->assertNotNull($messageId);
+        $this->assertNotSame('', $messageId);
+    }
+
     public function test_mailrush_provider_sends_through_the_api(): void
     {
         config([

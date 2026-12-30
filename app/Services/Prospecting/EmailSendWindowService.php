@@ -4,7 +4,9 @@ declare(strict_types=1);
 
 namespace App\Services\Prospecting;
 
+use App\Enums\ProspectEmailStatus;
 use App\Models\DailyEmailStat;
+use App\Models\ProspectEmail;
 use Carbon\Carbon;
 use Illuminate\Support\Facades\Cache;
 
@@ -27,6 +29,29 @@ class EmailSendWindowService
         $time = $moment->format('H:i');
 
         return $time >= $start && $time <= $end;
+    }
+
+    /**
+     * Hourly Brevo ticks still inside the send window, including the current hour.
+     * A 09:00–18:00 window has 10 ticks, so a daily cap of 280 can be drained.
+     */
+    public function remainingSendHoursIncludingCurrent(?Carbon $moment = null): int
+    {
+        $moment ??= now();
+        $start = (string) config('prospecting.email.send_window_start', '09:00');
+        $end = (string) config('prospecting.email.send_window_end', '18:00');
+        $currentHour = (int) $moment->format('G');
+        $remaining = 0;
+
+        for ($hour = 0; $hour < 24; $hour++) {
+            $tick = sprintf('%02d:00', $hour);
+
+            if ($tick >= $start && $tick <= $end && $hour >= $currentHour) {
+                $remaining++;
+            }
+        }
+
+        return max(1, $remaining);
     }
 
     public function addBusinessDays(Carbon $from, int $businessDays): Carbon
@@ -100,9 +125,19 @@ class EmailSendWindowService
 
     public function sentCountToday(): int
     {
-        return (int) DailyEmailStat::query()
+        $fromRows = ProspectEmail::query()
+            ->where('status', ProspectEmailStatus::Sent)
+            ->whereNotNull('sent_at')
+            ->where('sent_at', '>=', today())
+            ->count();
+
+        $fromStats = (int) DailyEmailStat::query()
             ->whereDate('date', today())
             ->value('sent_count');
+
+        // The stricter of the two keeps the cap if stats drift, and still honours
+        // a stats row that is ahead of the email table.
+        return max($fromRows, $fromStats);
     }
 
     public function canSendToDomain(string $email): bool

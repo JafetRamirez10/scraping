@@ -30,7 +30,11 @@ class SendProspectEmailAction
 
     public function execute(ProspectEmail $prospectEmail): bool
     {
-        $prospectEmail->load(['prospect.category', 'template', 'sequence']);
+        $prospectEmail->refresh()->load(['prospect.category', 'template', 'sequence']);
+
+        if ($prospectEmail->status !== ProspectEmailStatus::Pending) {
+            return false;
+        }
 
         $prospect = $prospectEmail->prospect;
 

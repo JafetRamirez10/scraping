@@ -22,6 +22,11 @@ return [
         'send_days' => array_filter(explode(',', env('EMAIL_SEND_DAYS', 'mon,tue,wed,thu,fri'))),
         'mailrush_max_per_window' => (int) env('MAILRUSH_MAX_PER_WINDOW', 100),
         'mailrush_window_seconds' => (int) env('MAILRUSH_WINDOW_SECONDS', 300),
+        // Circuit breaker del envio normal: solo hard_bounce, misma ventana y muestra minima
+        // que el reproceso de la caida. El umbral por defecto es 6%.
+        'hard_bounce_rate_stop' => (float) env('OUTREACH_HARD_BOUNCE_STOP', 0.06),
+        'breaker_min_sample' => (int) env('OUTREACH_BREAKER_MIN_SAMPLE', 100),
+        'breaker_window_days' => (int) env('OUTREACH_BREAKER_WINDOW_DAYS', 14),
     ],
 
     'sequence' => [

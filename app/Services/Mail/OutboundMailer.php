@@ -31,8 +31,12 @@ class OutboundMailer
             return $this->mailRush->send($toEmail, $subject, $html, $text, $idempotencyKey);
         }
 
-        Mail::to($toEmail, $toName)->send($mailable);
+        $sent = Mail::to($toEmail, $toName)->send($mailable);
 
-        return null;
+        // Brevo webhooks identify the message by this SMTP Message-ID. Mail::fake()
+        // returns null, which keeps tests that do not care about the id working.
+        $messageId = $sent?->getMessageId();
+
+        return filled($messageId) ? (string) $messageId : null;
     }
 }
