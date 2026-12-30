@@ -11,6 +11,7 @@ use App\Mail\ProspectOutreachMail;
 use App\Models\ProspectEmail;
 use App\Models\SuppressionListEntry;
 use App\Services\Prospecting\EmailSendWindowService;
+use App\Services\Prospecting\EmailVerificationGate;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Log;
 use Illuminate\Support\Facades\Mail;
@@ -27,6 +28,7 @@ class SendOutageReprocessEmailAction
         private readonly PersonalizeProspectEmailAction $personalize,
         private readonly EmailSendWindowService $sendWindow,
         private readonly ScheduleNextEmailAction $scheduleNextEmail,
+        private readonly EmailVerificationGate $verificationGate,
     ) {}
 
     public function execute(ProspectEmail $email): bool
@@ -40,6 +42,10 @@ class SendOutageReprocessEmailAction
             || $prospect->hasReplied()
             || $prospect->isStepDisabled((int) $email->step)
             || SuppressionListEntry::query()->where('email', strtolower((string) $prospect->email))->exists()) {
+            return false;
+        }
+
+        if (! $this->verificationGate->allowsProspectSend((string) $prospect->email, (int) $email->step)) {
             return false;
         }
 

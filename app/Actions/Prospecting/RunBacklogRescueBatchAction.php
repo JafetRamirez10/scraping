@@ -7,6 +7,7 @@ namespace App\Actions\Prospecting;
 use App\DataTransferObjects\BacklogCandidate;
 use App\Services\Prospecting\BacklogRescueGuard;
 use App\Services\Prospecting\EmailSendWindowService;
+use App\Services\Prospecting\EmailVerificationGate;
 use Illuminate\Support\Facades\Log;
 
 /**
@@ -20,6 +21,7 @@ class RunBacklogRescueBatchAction
         private readonly SendBacklogEmailAction $send,
         private readonly BacklogRescueGuard $guard,
         private readonly EmailSendWindowService $sendWindow,
+        private readonly EmailVerificationGate $verificationGate,
     ) {}
 
     /**
@@ -45,6 +47,7 @@ class RunBacklogRescueBatchAction
             'circuit' => $circuit,
             'sent' => 0,
             'failed' => 0,
+            'held' => 0,
         ];
 
         if (! $dryRun && ! $enabled) {
@@ -86,7 +89,17 @@ class RunBacklogRescueBatchAction
             return $report;
         }
 
-        foreach ($batch as $candidate) {
+        foreach ($eligible as $candidate) {
+            if ($report['sent'] >= $report['batch_size']) {
+                break;
+            }
+
+            if (! $this->verificationGate->allowsProspectSend($candidate->email, $candidate->step)) {
+                $report['held']++;
+
+                continue;
+            }
+
             if ($this->send->execute($candidate)) {
                 $report['sent']++;
             } else {

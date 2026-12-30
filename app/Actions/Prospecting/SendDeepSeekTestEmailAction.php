@@ -8,6 +8,7 @@ use App\Mail\TemplateTestMail;
 use App\Models\EmailTemplate;
 use App\Models\Prospect;
 use App\Services\Mail\OutboundMailer;
+use App\Services\Prospecting\EmailVerificationGate;
 use Illuminate\Support\Facades\Log;
 use Illuminate\Validation\ValidationException;
 use Throwable;
@@ -17,6 +18,7 @@ class SendDeepSeekTestEmailAction
     public function __construct(
         private readonly PersonalizeProspectEmailAction $personalizeProspectEmail,
         private readonly OutboundMailer $outboundMailer,
+        private readonly EmailVerificationGate $verificationGate,
     ) {}
 
     /**
@@ -27,6 +29,12 @@ class SendDeepSeekTestEmailAction
         if ((string) config('services.deepseek.key') === '') {
             throw ValidationException::withMessages([
                 'email' => 'Falta DEEPSEEK_API_KEY en el .env del servidor.',
+            ]);
+        }
+
+        if (! $this->verificationGate->allowsTestSend($recipientEmail)) {
+            throw ValidationException::withMessages([
+                'email' => 'El verificador no aprobó este correo, o solo se permiten direcciones internas de prueba.',
             ]);
         }
 

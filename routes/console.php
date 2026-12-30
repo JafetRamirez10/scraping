@@ -2,6 +2,7 @@
 
 use App\Jobs\ActivateDiscoveredProspectsJob;
 use App\Jobs\CheckEngagementTimeoutsJob;
+use App\Jobs\CheckVerifierHeartbeatJob;
 use App\Jobs\ProcessDueCategoryScrapesJob;
 use App\Jobs\SendBacklogRescueBatchJob;
 use App\Jobs\SendOutageReprocessBatchJob;
@@ -27,6 +28,7 @@ Schedule::job(new SendScheduledProspectEmailsJob)
     ->when(fn (): bool => (bool) config('prospecting.email.sending_enabled', true))
     ->when(fn (): bool => strtolower((string) config('mail.provider', 'brevo')) === 'mailrush');
 Schedule::job(new CheckEngagementTimeoutsJob)->everySixHours();
+Schedule::job(new CheckVerifierHeartbeatJob)->everyFiveMinutes();
 Schedule::job(new UpdateSerpApiCreditsCacheJob)->dailyAt('02:00');
 
 // Rescate de backlog no_engagement: solo corre con BACKLOG_RESCUE_ENABLED=true.

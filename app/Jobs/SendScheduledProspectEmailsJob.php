@@ -93,7 +93,6 @@ class SendScheduledProspectEmailsJob implements ShouldQueue
                 })
                 ->orderBy('scheduled_at')
                 ->orderBy('id')
-                ->limit($allowance)
                 ->each(function (ProspectEmail $prospectEmail) use ($sendAction, $sendWindow, $guard, $allowance, &$sentThisRun) {
                     if (! $sendWindow->canSendMoreToday() || $guard->remainingToday() <= 0 || $sentThisRun >= $allowance) {
                         return false;

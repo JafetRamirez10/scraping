@@ -12,6 +12,7 @@ use App\Models\ProspectEmail;
 use App\Models\SuppressionListEntry;
 use App\Services\Mail\OutboundMailer;
 use App\Services\Prospecting\EmailSendWindowService;
+use App\Services\Prospecting\EmailVerificationGate;
 use Illuminate\Support\Facades\Log;
 use Throwable;
 
@@ -26,6 +27,7 @@ class SendProspectEmailAction
         private readonly EmailSendWindowService $sendWindowService,
         private readonly OutboundMailer $outboundMailer,
         private readonly ScheduleNextEmailAction $scheduleNextEmail,
+        private readonly EmailVerificationGate $verificationGate,
     ) {}
 
     public function execute(ProspectEmail $prospectEmail): bool
@@ -80,6 +82,10 @@ class SendProspectEmailAction
                 'error_message' => 'Email suppressed',
             ]);
 
+            return false;
+        }
+
+        if (! $this->verificationGate->allowsProspectSend((string) $prospect->email, (int) $prospectEmail->step)) {
             return false;
         }
 

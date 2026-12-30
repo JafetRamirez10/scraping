@@ -12,6 +12,7 @@ use App\Models\Prospect;
 use App\Models\ProspectEmail;
 use App\Models\ProspectSequence;
 use App\Models\SuppressionListEntry;
+use App\Services\Prospecting\EmailVerificationGate;
 use Illuminate\Support\Facades\Log;
 use Illuminate\Support\Facades\Mail;
 use Throwable;
@@ -25,6 +26,7 @@ class SendBacklogEmailAction
 {
     public function __construct(
         private readonly PersonalizeProspectEmailAction $personalize,
+        private readonly EmailVerificationGate $verificationGate,
     ) {}
 
     public function execute(BacklogCandidate $candidate): bool
@@ -37,6 +39,10 @@ class SendBacklogEmailAction
         }
 
         if (SuppressionListEntry::query()->where('email', strtolower((string) $prospect->email))->exists()) {
+            return false;
+        }
+
+        if (! $this->verificationGate->allowsProspectSend((string) $prospect->email, $candidate->step)) {
             return false;
         }
 
